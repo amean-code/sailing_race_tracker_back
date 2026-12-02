@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
@@ -28,6 +29,7 @@ import {
 } from './dto/auth.dto';
 import { Public, CurrentUser, SessionUser, Roles } from '../common/decorators';
 import { AUTH_COOKIE } from '../common/constants';
+import { extractBearerToken } from './bearer-token';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -56,26 +58,34 @@ export class AuthController {
   @Public()
   @Post('register')
   @ApiOperation({ summary: 'Yeni kullanıcı kaydı' })
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
+  async register(
+    @Body() dto: RegisterDto,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('x-client-type') clientType?: string,
+  ) {
     const { user, token } = await this.authService.register(dto);
-    if (token) this.setCookie(res, token);
-    return { user };
+    if (token && clientType !== 'mobile') this.setCookie(res, token);
+    return clientType === 'mobile' ? { user, token } : { user };
   }
 
   @Public()
   @Post('login')
   @ApiOperation({ summary: 'E-posta ile giriş' })
-  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
+  async login(
+    @Body() dto: LoginDto,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('x-client-type') clientType?: string,
+  ) {
     const { user, token } = await this.authService.login(dto);
-    this.setCookie(res, token);
-    return { user };
+    if (clientType !== 'mobile') this.setCookie(res, token);
+    return clientType === 'mobile' ? { user, token } : { user };
   }
 
   @Public()
   @Post('logout')
   @ApiOperation({ summary: 'Oturumu kapat (geçersiz/eski oturumda da cookie temizlenir)' })
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const token = req.cookies?.[AUTH_COOKIE] as string | undefined;
+    const token = (req.cookies?.[AUTH_COOKIE] as string | undefined) || extractBearerToken(req);
     if (token) {
       try {
         const payload = this.jwtService.verify<{ sub?: string; sessionId?: string }>(token);
@@ -253,9 +263,13 @@ export class AuthController {
   @Public()
   @Post('setup-password')
   @ApiOperation({ summary: 'Davet linki üzerinden şifre belirle ve giriş yap' })
-  async setupPassword(@Body() dto: SetupPasswordDto, @Res({ passthrough: true }) res: Response) {
+  async setupPassword(
+    @Body() dto: SetupPasswordDto,
+    @Res({ passthrough: true }) res: Response,
+    @Headers('x-client-type') clientType?: string,
+  ) {
     const { user, token } = await this.authService.setupPassword(dto);
-    if (token) this.setCookie(res, token);
-    return { user };
+    if (token && clientType !== 'mobile') this.setCookie(res, token);
+    return clientType === 'mobile' ? { user, token } : { user };
   }
 }
