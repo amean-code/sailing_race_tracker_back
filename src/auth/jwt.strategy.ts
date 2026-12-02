@@ -9,6 +9,7 @@ import { AUTH_COOKIE } from '../common/constants';
 import { SessionUser } from '../common/decorators/current-user.decorator';
 import { User } from '../entities/user.entity';
 import { UserStatusEnum } from '../common/constants';
+import { extractBearerToken } from './bearer-token';
 
 type JwtPayload = {
   sub: string;
@@ -49,6 +50,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
         (req: Request) => req?.cookies?.[AUTH_COOKIE] ?? null,
+        extractBearerToken,
       ]),
       ignoreExpiration: false,
       secretOrKey: config.getOrThrow<string>('JWT_SECRET'),
