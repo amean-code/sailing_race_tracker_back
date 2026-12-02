@@ -64,7 +64,7 @@ export class AuthController {
     @Headers('x-client-type') clientType?: string,
   ) {
     const { user, token } = await this.authService.register(dto);
-    if (token) this.setCookie(res, token);
+    if (token && clientType !== 'mobile') this.setCookie(res, token);
     return clientType === 'mobile' ? { user, token } : { user };
   }
 
@@ -77,7 +77,7 @@ export class AuthController {
     @Headers('x-client-type') clientType?: string,
   ) {
     const { user, token } = await this.authService.login(dto);
-    this.setCookie(res, token);
+    if (clientType !== 'mobile') this.setCookie(res, token);
     return clientType === 'mobile' ? { user, token } : { user };
   }
 
@@ -269,7 +269,7 @@ export class AuthController {
     @Headers('x-client-type') clientType?: string,
   ) {
     const { user, token } = await this.authService.setupPassword(dto);
-    if (token) this.setCookie(res, token);
+    if (token && clientType !== 'mobile') this.setCookie(res, token);
     return clientType === 'mobile' ? { user, token } : { user };
   }
 }

@@ -67,17 +67,33 @@ describe('mobile auth response contract', () => {
   const dto = { email: user.email, password: 'synthetic-test-password', token: 'synthetic-invite' };
 
   for (const method of ['login', 'register', 'setupPassword'] as const) {
-    for (const clientType of ['mobile', undefined, 'web', 'Mobile', 'mobile, web']) {
-      it(`${method}: ${clientType ?? 'no header'} selects only the response shape and keeps cookie`, async () => {
+    it(`${method}: mobile returns the token without setting a cookie`, async () => {
+      const { res, cookies, clears } = response();
+      assert.deepEqual(await controller[method](dto, res, 'mobile'), result);
+      assert.deepEqual(cookies, []);
+      assert.deepEqual(clears, []);
+    });
+
+    for (const clientType of [undefined, 'web', 'Mobile', 'mobile, web']) {
+      it(`${method}: ${clientType ?? 'no header'} keeps the web response and cookie options`, async () => {
         const { res, cookies } = response();
         const actual = await controller[method](dto, res, clientType);
-        assert.deepEqual(actual, clientType === 'mobile' ? result : { user: publicUser });
+        assert.deepEqual(actual, { user: publicUser });
         assert.equal(cookies.length, 1);
         assert.deepEqual(cookies[0], [AUTH_COOKIE, token, {
           httpOnly: true, secure: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7 * 1000,
         }]);
       });
     }
+
+    it(`${method}: headerless development web keeps the non-secure cookie options`, async () => {
+      const development = new AuthController(service, new ConfigService({ NODE_ENV: 'development' }), jwt);
+      const { res, cookies } = response();
+      assert.deepEqual(await development[method](dto, res), { user: publicUser });
+      assert.deepEqual(cookies, [[AUTH_COOKIE, token, {
+        httpOnly: true, secure: false, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7 * 1000,
+      }]]);
+    });
   }
 
   it('pending registration does not issue a token or cookie for mobile', async () => {
