@@ -25,6 +25,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { resolveApplicationBoatIdentity } from '../common/utils/boat-identity';
 import { releaseBoatBoundToApplication } from '../common/utils/active-applications';
 import { resolveCourseIdForGroup } from '../common/utils/race-group-mode';
+import { stableFleetColor } from '../common/utils/stable-fleet-color';
 
 const APP_STATUSES = new Set<string>([
   ApplicationStatusEnum.PENDING,
@@ -144,14 +145,6 @@ export class ApplicationsService {
     return applications.map((app) => this.serialize(app));
   }
 
-  private pickColor(index: number): string {
-    const colors = [
-      '#ef4444', '#f97316', '#f59e0b', '#10b981',
-      '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899',
-    ];
-    return colors[index % colors.length];
-  }
-
   private normalizeAppStatus(status: ApplicationStatusEnum | string): ApplicationStatusEnum {
     if (APP_STATUSES.has(status)) return status as ApplicationStatusEnum;
     // DNS/DNF/DSQ live on RaceResult now — keep application as APPROVED
@@ -184,17 +177,13 @@ export class ApplicationsService {
       throw new BadRequestException('Bu ayak altında en az bir yarış gerekli');
     }
 
-    const existingCount = await this.boatsRepo.count({
-      where: { raceId: race.id, status: 'registered' },
-    });
-
     // Mevcut tekniyi yarışa bağla — yeni kayıt oluşturma
     boat.applicationId = app.id;
     boat.raceId = race.id;
     boat.courseId = resolveCourseIdForGroup(race, app.groupId);
     boat.status = 'registered';
     if (!boat.displayColor) {
-      boat.displayColor = this.pickColor(existingCount);
+      boat.displayColor = stableFleetColor(boat.id || app.id);
     }
     if (!boat.userId && app.userId) {
       boat.userId = app.userId;
