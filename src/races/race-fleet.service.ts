@@ -15,23 +15,13 @@ import { TrackPointsService } from '../track-points/track-points.service';
 import { resolveApplicationBoatIdentity } from '../common/utils/boat-identity';
 import { countedApplicationWhere } from '../common/utils/active-applications';
 import { resolveCourseIdForGroup } from '../common/utils/race-group-mode';
+import { stableFleetColor } from '../common/utils/stable-fleet-color';
 
 const PUBLIC_WATCH_STATUSES = new Set<RaceStatusEnum>([
   RaceStatusEnum.OPEN,
   RaceStatusEnum.IN_PROGRESS,
   RaceStatusEnum.FINISHED,
 ]);
-
-const FLEET_COLORS = [
-  '#0ea5e9',
-  '#8b5cf6',
-  '#f59e0b',
-  '#10b981',
-  '#ef4444',
-  '#ec4899',
-  '#6366f1',
-  '#14b8a6',
-];
 
 @Injectable()
 export class RaceFleetService {
@@ -90,10 +80,6 @@ export class RaceFleetService {
     };
   }
 
-  private pickColor(index: number) {
-    return FLEET_COLORS[index % FLEET_COLORS.length];
-  }
-
   private assertCanManageRace(race: Race, user: SessionUser) {
     if (
       user.role === UserRoleEnum.COMMITTEE &&
@@ -129,22 +115,24 @@ export class RaceFleetService {
 
     const applications = await this.applicationsRepo.find({
       where: countedApplicationWhere(race.legId),
-      relations: ['boat'],
+      relations: ['boat', 'group'],
       order: { createdAt: 'ASC' },
     });
 
     const latestByBoat = await this.trackPointsService.findLatestByRace(raceId);
 
     return {
-      competitors: applications.map((app, index) => {
+      competitors: applications.map((app) => {
         const boat = app.boat ?? null;
         const raw = app.boatId ? latestByBoat.get(app.boatId) ?? null : null;
         const identity = resolveApplicationBoatIdentity(app);
+        const colorKey = boat?.id || app.boatId || app.id;
         const position = raw
           ? {
               lat: raw.lat,
               lng: raw.lng,
               heading: raw.heading,
+              speed: raw.speed,
               recordedAt: raw.recordedAt,
             }
           : null;
@@ -155,6 +143,8 @@ export class RaceFleetService {
             boatName: identity.boatName,
             sailNumber: identity.sailNumber,
             boatId: app.boatId,
+            groupId: app.groupId ?? null,
+            groupName: app.group?.name ?? null,
           },
           boat: boat
             ? {
@@ -165,7 +155,7 @@ export class RaceFleetService {
               }
             : null,
           position,
-          displayColor: boat?.displayColor ?? this.pickColor(index),
+          displayColor: boat?.displayColor ?? stableFleetColor(colorKey),
         };
       }),
     };
@@ -185,14 +175,15 @@ export class RaceFleetService {
 
     const trophyId = race.leg?.trophyId ?? null;
     return {
-      competitors: applications.map((app, index) => {
+      competitors: applications.map((app) => {
         const boat = app.boat ? this.serializeBoat(app.boat) : null;
         const position = app.boatId ? latestByBoat.get(app.boatId) ?? null : null;
+        const colorKey = boat?.id || app.boatId || app.id;
         return {
           application: this.serializeApplication(app, { trophyId }),
           boat,
           position,
-          displayColor: boat?.displayColor ?? this.pickColor(index),
+          displayColor: boat?.displayColor ?? stableFleetColor(colorKey),
         };
       }),
     };
@@ -224,16 +215,12 @@ export class RaceFleetService {
       );
     }
 
-    const existingCount = await this.applicationsRepo.count({
-      where: { legId: race.legId!, status: ApplicationStatusEnum.APPROVED },
-    });
-
     boat.applicationId = app.id;
     boat.raceId = raceId;
     boat.courseId = resolveCourseIdForGroup(race, app.groupId);
     boat.status = 'registered';
     if (!boat.displayColor) {
-      boat.displayColor = this.pickColor(existingCount);
+      boat.displayColor = stableFleetColor(boat.id || app.id);
     }
     if (!boat.userId && app.userId) {
       boat.userId = app.userId;
