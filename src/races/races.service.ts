@@ -2164,13 +2164,13 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
     // Prefer leg applications; also pull apps linked to GPS boats (covers orphaned leg_id rows)
     const applicationsByLeg = await this.applicationsRepo.find({
       where: { legId: race.legId },
-      select: ['id', 'boatId', 'boatName', 'sailNumber'],
+      relations: ['group'],
     });
     const applicationsByBoat =
       boatIds.length > 0
         ? await this.applicationsRepo.find({
             where: { boatId: In(boatIds) },
-            select: ['id', 'boatId', 'boatName', 'sailNumber'],
+            relations: ['group'],
           })
         : [];
 
@@ -2244,6 +2244,8 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
         boatId: a.boatId,
         boatName: a.boatName,
         sailNumber: a.sailNumber,
+        groupId: a.groupId ?? null,
+        groupName: a.group?.name ?? null,
       })),
       boats: boats.map((b) => ({
         id: b.id,
