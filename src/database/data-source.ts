@@ -27,6 +27,7 @@ import {
   Feedback,
   FeedbackForm,
   CourseExportSnapshot,
+  CardinalMark,
 } from '../entities';
 
 export const AppDataSource = new DataSource({
@@ -58,6 +59,7 @@ export const AppDataSource = new DataSource({
     Feedback,
     FeedbackForm,
     CourseExportSnapshot,
+    CardinalMark,
   ],
   migrations: ['src/database/migrations/*.ts'],
   synchronize: true,
