@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -62,6 +64,15 @@ export class CheckpointDto {
   @IsOptional()
   @IsNumber()
   width?: number;
+
+  /** Optional labels for line ends A/B (start/finish/gate), e.g. ['Komite botu', 'Pin']. */
+  @ApiPropertyOptional({ example: ['Komite botu', 'Pin'], type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  endpointNames?: string[];
 
   // DISABLED flagBoat (Yön Gemisi) — restore to re-enable:
   // @ApiPropertyOptional({ example: 45 })
