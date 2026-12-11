@@ -30,6 +30,7 @@ import {
   Feedback,
   FeedbackForm,
   CourseExportSnapshot,
+  CardinalMark,
 } from './entities';
 import { AuthModule } from './auth/auth.module';
 import { HealthModule } from './health/health.module';
@@ -57,6 +58,7 @@ import { CertificatesModule } from './certificates/certificates.module';
 import { DevicesModule } from './devices/devices.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { CourseExportsModule } from './course-exports/course-exports.module';
+import { CardinalMarksModule } from './cardinal-marks/cardinal-marks.module';
 
 @Module({
   imports: [
@@ -94,6 +96,7 @@ import { CourseExportsModule } from './course-exports/course-exports.module';
           Feedback,
           FeedbackForm,
           CourseExportSnapshot,
+          CardinalMark,
         ],
         synchronize: true,
         logging: process.env.NODE_ENV === 'production' ? false : ['query', 'error'],
@@ -124,6 +127,7 @@ import { CourseExportsModule } from './course-exports/course-exports.module';
     DevicesModule,
     FeedbackModule,
     CourseExportsModule,
+    CardinalMarksModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },
