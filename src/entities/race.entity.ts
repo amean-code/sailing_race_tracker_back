@@ -54,6 +54,10 @@ export class Race {
   @Column({ name: 'course_ids', type: 'jsonb', default: [] })
   courseIds!: string[];
 
+  /** Per-race group moves: { [applicationId]: groupId | null }. See race-group-overrides.ts */
+  @Column({ name: 'group_overrides', type: 'jsonb', default: {} })
+  groupOverrides!: Record<string, string | null>;
+
   @Column({ name: 'race_state', type: 'jsonb', default: {} })
   raceState!: Record<string, unknown>;
 

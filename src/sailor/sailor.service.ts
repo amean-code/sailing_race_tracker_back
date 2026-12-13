@@ -29,6 +29,7 @@ import {
   resolveScheduledStartAtForGroup,
   resolveStartedAtForGroup,
 } from '../common/utils/race-group-mode';
+import { effectiveGroupId } from '../common/utils/race-group-overrides';
 import { TrackPointsService } from '../track-points/track-points.service';
 
 type RaceWithApplication = {
@@ -248,7 +249,11 @@ export class SailorService {
     const trackingByBoat = await this.trackPointsService.findTrackingDevicesByBoatIds(boatIds);
 
     const mapActiveRace = (pair: ActivePair) => {
-      const { app, race } = pair;
+      const { race } = pair;
+      // Per-race group moves (committee can move a boat to another group for one race).
+      const app = Object.assign(Object.create(Object.getPrototypeOf(pair.app)), pair.app, {
+        groupId: effectiveGroupId(race, pair.app),
+      }) as typeof pair.app;
       const raceState = race.raceState ?? {};
       const tracking = (raceState.tracking as Record<string, unknown> | undefined) ?? {};
       // Per-group course + start: sailor must see the assignment for their application group.
@@ -568,9 +573,10 @@ export class SailorService {
       raceResult?.fleetSize ??
       (await this.applicationsRepo.count({ where: countedApplicationWhere(race.legId) }));
 
-    const raceStartedAt = resolveStartedAtForGroup(race.raceState, app.groupId);
-    const courseSnapshot = resolveCourseSnapshotForGroup(race, app.groupId);
-    const courseId = resolveCourseIdForGroup(race, app.groupId);
+    const appGroupId = effectiveGroupId(race, app);
+    const raceStartedAt = resolveStartedAtForGroup(race.raceState, appGroupId);
+    const courseSnapshot = resolveCourseSnapshotForGroup(race, appGroupId);
+    const courseId = resolveCourseIdForGroup(race, appGroupId);
     const checkpoints =
       (courseSnapshot?.checkpoints as any[]) ??
       (courseId && race.courseId === courseId
@@ -735,8 +741,9 @@ export class SailorService {
       const finishPosition = raceResult?.finishPosition ?? null;
       const fleetSize = raceResult?.fleetSize ?? null;
       const appPasses = passesByApp.get(app.id) ?? [];
-      const courseSnapshot = resolveCourseSnapshotForGroup(race, app.groupId);
-      const courseId = resolveCourseIdForGroup(race, app.groupId);
+      const appGroupId = effectiveGroupId(race, app);
+      const courseSnapshot = resolveCourseSnapshotForGroup(race, appGroupId);
+      const courseId = resolveCourseIdForGroup(race, appGroupId);
       const checkpoints =
         (courseSnapshot?.checkpoints as any[]) ??
         (courseId && race.courseId === courseId
