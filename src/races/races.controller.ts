@@ -20,6 +20,7 @@ import {
   RaceActionDto,
   GroupStartConfigDto,
   GroupStartActionDto,
+  RaceGroupAssignmentDto,
 } from './dto/race.dto';
 import { CheckInDto } from './dto/check-in.dto';
 import { RecordCheckpointPassDto } from './dto/checkpoint-pass.dto';
@@ -156,6 +157,26 @@ export class RacesController {
   ) {
     const race = await this.racesService.handleRaceAction(id, dto, user);
     return { race };
+  }
+
+  @Get(':id/group-assignments')
+  @ApiCookieAuth(AUTH_COOKIE)
+  @Roles('COMMITTEE', 'ADMIN', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Yarış bazlı grup atamaları (tekneler ve grupları)' })
+  async getGroupAssignments(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.racesService.getRaceGroupAssignments(id, user);
+  }
+
+  @Patch(':id/group-assignments')
+  @ApiCookieAuth(AUTH_COOKIE)
+  @Roles('COMMITTEE', 'ADMIN', 'SUPER_ADMIN')
+  @ApiOperation({ summary: 'Tekneyi yalnızca bu yarış için başka gruba taşı' })
+  async setGroupAssignment(
+    @Param('id') id: string,
+    @Body() dto: RaceGroupAssignmentDto,
+    @CurrentUser() user: SessionUser,
+  ) {
+    return this.racesService.setRaceGroupAssignment(id, dto, user);
   }
 
   @Post(':id/group-start-config')

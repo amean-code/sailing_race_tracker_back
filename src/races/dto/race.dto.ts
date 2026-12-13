@@ -316,3 +316,22 @@ export class GroupStartActionDto {
   @IsDateString()
   scheduledStartAt?: string;
 }
+
+export class RaceGroupAssignmentDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  applicationId!: string;
+
+  /** Target group for this race only; null = no group in this race. */
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  groupId?: string | null;
+
+  /** true = drop the per-race move and use the regatta group again. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  reset?: boolean;
+}

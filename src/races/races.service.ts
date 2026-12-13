@@ -19,6 +19,7 @@ import { RaceResult } from '../entities/race-result.entity';
 import { CheckpointPass } from '../entities/checkpoint-pass.entity';
 import { TrackPoint } from '../entities/track-point.entity';
 import { Boat } from '../entities/boat.entity';
+import { TrophyGroup } from '../entities/trophy-group.entity';
 import {
   RaceStatusEnum,
   NotificationEventEnum,
@@ -72,6 +73,11 @@ import {
   resolveStartedAtForGroup,
   writeGroupMode,
 } from '../common/utils/race-group-mode';
+import {
+  effectiveGroupId,
+  overlayRaceGroups,
+  readGroupOverrides,
+} from '../common/utils/race-group-overrides';
 import { countedApplicationWhere } from '../common/utils/active-applications';
 
 export type RaceResultsExportFormat = 'csv' | 'xlsx';
@@ -263,7 +269,7 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
     });
     for (const app of apps) {
       if (!app.boat) continue;
-      const courseId = resolveCourseIdForGroup(race, app.groupId);
+      const courseId = resolveCourseIdForGroup(race, effectiveGroupId(race, app));
       if (app.boat.courseId !== courseId) {
         app.boat.courseId = courseId;
         await this.boatsRepo.save(app.boat);
@@ -366,6 +372,91 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
       this.eventEmitter.emit('race.started', { raceId: saved.id });
     }
     this.emitRaceUpdated(saved);
+  }
+
+  /** Groups available to a race: its regatta's own groups, or its trophy's groups. */
+  private async getRaceGroupOptions(race: Race) {
+    const leg = race.legId ? await this.legsRepo.findOne({ where: { id: race.legId } }) : null;
+    if (!leg) return [];
+    const where = leg.trophyId ? { trophyId: leg.trophyId } : { legId: leg.id };
+    return this.applicationsRepo.manager.getRepository(TrophyGroup).find({
+      where,
+      order: { sortOrder: 'ASC', createdAt: 'ASC' },
+    });
+  }
+
+  /** Committee view: every boat of the race with its regatta group and its group for this race. */
+  async getRaceGroupAssignments(id: string, user: SessionUser) {
+    const race = await this.loadRace(id);
+    this.assertCanManageRace(race, user);
+    if (!race.legId) throw new BadRequestException('Bu yarış bir ayağa bağlı değil.');
+
+    const groups = await this.getRaceGroupOptions(race);
+    const apps = await this.applicationsRepo.find({
+      where: countedApplicationWhere(race.legId),
+      relations: ['boat'],
+      order: { createdAt: 'ASC' },
+    });
+    const overrides = readGroupOverrides(race);
+
+    return {
+      raceId: race.id,
+      groups: groups.map((g) => ({ id: g.id, name: g.name, capacity: g.capacity ?? null })),
+      boats: apps.map((app) => {
+        const identity = resolveApplicationBoatIdentity(app);
+        const groupId = effectiveGroupId(race, app);
+        return {
+          applicationId: app.id,
+          boatName: identity.boatName,
+          sailNumber: identity.sailNumber,
+          skipperName: app.name || null,
+          defaultGroupId: app.groupId ?? null,
+          groupId,
+          overridden: Object.prototype.hasOwnProperty.call(overrides, app.id),
+        };
+      }),
+    };
+  }
+
+  /** Move one boat to another group for this race only (regatta group is untouched). */
+  async setRaceGroupAssignment(
+    id: string,
+    dto: { applicationId: string; groupId?: string | null; reset?: boolean },
+    user: SessionUser,
+  ) {
+    const race = await this.loadRace(id);
+    this.assertCanManageRace(race, user);
+    if (!race.legId) throw new BadRequestException('Bu yarış bir ayağa bağlı değil.');
+
+    const app = await this.applicationsRepo.findOne({
+      where: { id: dto.applicationId, legId: race.legId },
+    });
+    if (!app) throw new NotFoundException('Başvuru bulunamadı');
+
+    const overrides = { ...readGroupOverrides(race) };
+    const targetGroupId = dto.groupId ? String(dto.groupId) : null;
+
+    if (dto.reset || targetGroupId === (app.groupId ?? null)) {
+      delete overrides[app.id];
+    } else {
+      if (targetGroupId) {
+        const groups = await this.getRaceGroupOptions(race);
+        if (!groups.some((g) => g.id === targetGroupId)) {
+          throw new BadRequestException('Grup bu yarışa ait değil.');
+        }
+      }
+      overrides[app.id] = targetGroupId;
+    }
+
+    race.groupOverrides = overrides;
+    const saved = await this.racesRepo.save(race);
+    const groupMode = readGroupMode(saved.raceState);
+    if (groupMode && !groupMode.sameCourse) {
+      // Groups sail different courses: the moved boat must follow its new group's course.
+      await this.syncBoatCoursesFromGroupMode(saved);
+    }
+    this.emitRaceUpdated(saved);
+    return this.getRaceGroupAssignments(id, user);
   }
 
   async applyGroupStartConfig(
@@ -658,8 +749,10 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
     return referee.id;
   }
 
-  private async getLegApplications(legId: string) {
-    return this.applicationsRepo.find({
+  /** Leg applications with this race's per-race group moves applied (read-only copies). */
+  private async getLegApplications(race: Race) {
+    const legId = race.legId!;
+    const apps = await this.applicationsRepo.find({
       where: {
         legId,
         status: In([
@@ -673,6 +766,7 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
       relations: ['boat', 'group'],
       order: { createdAt: 'ASC' },
     });
+    return overlayRaceGroups(this.applicationsRepo.manager, race, apps);
   }
 
   async findAllManage(user?: SessionUser, status?: string) {
@@ -1378,7 +1472,7 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
     const race = await this.loadRace(raceId);
     if (!race.legId) throw new BadRequestException('Bu yarış bir ayağa bağlı değil.');
 
-    const applications = await this.getLegApplications(race.legId);
+    const applications = await this.getLegApplications(race);
     const results = await this.resultsRepo.find({ where: { raceId } });
     const resultByApp = new Map(results.map((r) => [r.applicationId, r]));
 
@@ -1522,7 +1616,7 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
     const finishIndex = targets.length - 1;
     const targetCount = targets.length;
 
-    const apps = await this.getLegApplications(race.legId);
+    const apps = await this.getLegApplications(race);
     if (apps.length === 0) return;
 
     const allPasses = await this.checkpointPassRepo.find({
@@ -1974,7 +2068,7 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
     const race = await this.loadRace(id);
     if (!race.legId) throw new BadRequestException('Bu yarış bir ayağa bağlı değil.');
 
-    const applications = await this.getLegApplications(race.legId);
+    const applications = await this.getLegApplications(race);
     const results = await this.resultsRepo.find({ where: { raceId: id } });
     const allPasses = await this.checkpointPassRepo.find({
       where: { raceId: id },
@@ -2175,7 +2269,11 @@ export class RacesService implements OnModuleInit, OnModuleDestroy {
         : [];
 
     const applicationsMap = new Map<string, RaceApplication>();
-    for (const app of [...applicationsByLeg, ...applicationsByBoat]) {
+    const appsForRace = await overlayRaceGroups(this.applicationsRepo.manager, race, [
+      ...applicationsByLeg,
+      ...applicationsByBoat,
+    ]);
+    for (const app of appsForRace) {
       applicationsMap.set(app.id, app);
     }
     const applications = [...applicationsMap.values()];

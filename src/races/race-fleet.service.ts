@@ -15,6 +15,7 @@ import { TrackPointsService } from '../track-points/track-points.service';
 import { resolveApplicationBoatIdentity } from '../common/utils/boat-identity';
 import { countedApplicationWhere } from '../common/utils/active-applications';
 import { resolveCourseIdForGroup } from '../common/utils/race-group-mode';
+import { effectiveGroupId, overlayRaceGroups } from '../common/utils/race-group-overrides';
 
 const PUBLIC_WATCH_STATUSES = new Set<RaceStatusEnum>([
   RaceStatusEnum.OPEN,
@@ -175,11 +176,15 @@ export class RaceFleetService {
     const race = await this.loadRaceWithLeg(raceId);
     this.assertCanManageRace(race, user);
 
-    const applications = await this.applicationsRepo.find({
-      where: countedApplicationWhere(race.legId!),
-      relations: ['boat', 'group'],
-      order: { createdAt: 'ASC' },
-    });
+    const applications = await overlayRaceGroups(
+      this.applicationsRepo.manager,
+      race,
+      await this.applicationsRepo.find({
+        where: countedApplicationWhere(race.legId!),
+        relations: ['boat', 'group'],
+        order: { createdAt: 'ASC' },
+      }),
+    );
 
     const latestByBoat = await this.trackPointsService.findLatestByRace(raceId);
 
@@ -230,7 +235,7 @@ export class RaceFleetService {
 
     boat.applicationId = app.id;
     boat.raceId = raceId;
-    boat.courseId = resolveCourseIdForGroup(race, app.groupId);
+    boat.courseId = resolveCourseIdForGroup(race, effectiveGroupId(race, app));
     boat.status = 'registered';
     if (!boat.displayColor) {
       boat.displayColor = this.pickColor(existingCount);
@@ -251,8 +256,9 @@ export class RaceFleetService {
       relations: ['boat', 'group'],
     });
 
+    const [savedForRace] = await overlayRaceGroups(this.applicationsRepo.manager, race, [saved!]);
     return {
-      application: this.serializeApplication(saved!, {
+      application: this.serializeApplication(savedForRace, {
         trophyId: race.leg?.trophyId ?? null,
       }),
       boat: this.serializeBoat(saved!.boat!),

@@ -25,6 +25,7 @@ import {
   readGroupMode,
   resolveStartedAtForGroup,
 } from '../common/utils/race-group-mode';
+import { effectiveGroupId } from '../common/utils/race-group-overrides';
 
 @Injectable()
 export class RaceEngineService {
@@ -129,17 +130,18 @@ export class RaceEngineService {
       ],
     });
     if (!app) return;
+    const appGroupId = effectiveGroupId(race, app);
 
     const groupMode = readGroupMode(race.raceState);
-    const groupStartedAt = resolveStartedAtForGroup(race.raceState, app.groupId);
+    const groupStartedAt = resolveStartedAtForGroup(race.raceState, appGroupId);
     // Per-group starts: do not record passes until that group's start has fired.
     if (groupMode && !groupMode.sameStart && !groupStartedAt) {
       return;
     }
 
     let checkpoints: any[] = [];
-    if (groupMode && !groupMode.sameCourse && app.groupId) {
-      const entry = findGroupEntry(groupMode, app.groupId);
+    if (groupMode && !groupMode.sameCourse && appGroupId) {
+      const entry = findGroupEntry(groupMode, appGroupId);
       if (entry?.courseSnapshot && Array.isArray(entry.courseSnapshot.checkpoints)) {
         checkpoints = entry.courseSnapshot.checkpoints as any[];
       } else if (entry?.courseId) {
